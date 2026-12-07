@@ -1,6 +1,6 @@
 schemaVersion: 1
 name: jbaruch/nanoclaw-untrusted
-version: 0.1.60
+version: 0.1.61
 description: Security rules for untrusted NanoClaw groups covering credential protection,
   internal file protection, and social engineering defenses.
 source:
