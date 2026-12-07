@@ -1,0 +1,21 @@
+schemaVersion: 1
+name: jbaruch/nanoclaw-untrusted
+version: 0.1.60
+description: Security rules for untrusted NanoClaw groups covering credential protection,
+  internal file protection, and social engineering defenses.
+source:
+  repository: https://github.com/jbaruch/nanoclaw-untrusted
+  tesslIdentity: jbaruch/nanoclaw-untrusted
+artifacts:
+  rules:
+    - id: bad-actor-disengage
+      path: rules/bad-actor-disengage.md
+      activation:
+        mode: always
+    - id: untrusted-security
+      path: rules/untrusted-security.md
+      activation:
+        mode: always
+  skills:
+    - id: whoami
+      path: skills/whoami
