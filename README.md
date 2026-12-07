@@ -6,7 +6,21 @@ Security rules for untrusted NanoClaw groups. Credential protection, internal fi
 
 ## Installation
 
+After the first ACR release is published, install and realize it from your
+consumer project:
+
+```bash
+acr install github:jbaruch/nanoclaw-untrusted
+acr realize
 ```
+
+If the project does not have an `agents.yaml`, first run `acr init --agent`
+with your agent name, for example `acr init --agent codex`. For an existing
+Tessl setup, follow the [ACR consumer migration guide](https://github.com/jbaruch/agentic-context-registry/blob/main/docs/migration-guide.md).
+
+If ACR is unavailable, use the legacy Tessl fallback:
+
+```bash
 tessl install jbaruch/nanoclaw-untrusted
 ```
 
