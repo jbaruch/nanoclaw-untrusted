@@ -2,7 +2,7 @@
 
 ## 0.1.62 — 2026-12-28
 
-- Publish the same committed version to Tessl and ACR independently.
+- ci(publish): publish Untrusted to ACR after the Tessl version commit (#56)
 
 ## 0.1.50 — 2026-08-18
 

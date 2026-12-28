@@ -14,9 +14,18 @@ VERSION_SCALAR = re.compile(
 )
 
 
+def read_manifest(ref: str) -> str:
+    result = subprocess.run(["git", "show", ref], text=True, capture_output=True)
+    if result.returncode:
+        raise SystemExit(
+            f"Cannot read {ref}. Check the Git revision and committed manifest."
+        )
+    return result.stdout
+
+
 def acr_version(commit: str) -> str:
     ref = f"{commit}:agent-plugin.yaml"
-    manifest = subprocess.check_output(["git", "show", ref], text=True)
+    manifest = read_manifest(ref)
     fields = VERSION_FIELD.findall(manifest)
     match = VERSION_SCALAR.fullmatch(fields[0]) if len(fields) == 1 else None
     if match is None:
@@ -26,16 +35,19 @@ def acr_version(commit: str) -> str:
 
 def tessl_version(commit: str) -> str:
     ref = f"{commit}:.tessl-plugin/plugin.json"
-    manifest = subprocess.check_output(["git", "show", ref], text=True)
+    manifest = read_manifest(ref)
     # JSON objects become tuples of pairs, preserving duplicate keys for validation.
-    fields = json.loads(manifest, object_pairs_hook=tuple)
+    try:
+        fields = json.loads(manifest, object_pairs_hook=tuple)
+    except json.JSONDecodeError as error:
+        raise SystemExit(f"Fix invalid JSON in {ref}: {error.msg}") from error
     if not isinstance(fields, tuple):
         raise SystemExit(f"{ref} must contain a JSON object")
     versions = [value for key, value in fields if key == "version"]
     value = versions[0] if len(versions) == 1 else None
     if (
         not isinstance(value, str)
-        or re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", value) is None
+        or re.fullmatch(rf"{COMPONENT}\.{COMPONENT}\.{COMPONENT}", value) is None
     ):
         raise SystemExit(f"{ref} must declare one top-level numeric version")
     return value
@@ -50,6 +62,27 @@ def main() -> None:
     current = tuple(map(int, version.split(".")))
     if current < before:
         raise SystemExit("Plugin release version must increase, not decrease")
+    if current == before:
+        changes = subprocess.check_output(
+            [
+                "git",
+                "diff",
+                "--no-renames",
+                "--name-only",
+                "-z",
+                os.environ["BEFORE"],
+                source,
+                "--",
+            ]
+        )
+        if any(
+            path != b".github/pull_request_template.md"
+            for path in changes.split(b"\0")
+            if path
+        ):
+            raise SystemExit(
+                "Bump both manifest versions for changes beyond the PR template"
+            )
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         print(f"requested={str(current > before).lower()}", file=output)
 

@@ -26,7 +26,10 @@ class ReleaseIntentTest(unittest.TestCase):
     def commit_versions(self, tessl, acr):
         self.tessl.write_text(f'{{"version": "{tessl}"}}\n')
         self.acr.write_text(f"version: {acr}\n")
-        self.git("add", ".tessl-plugin/plugin.json", "agent-plugin.yaml")
+        self.commit_files()
+
+    def commit_files(self):
+        self.git("add", "-A")
         self.git(
             "-c",
             "user.name=Test",
@@ -69,7 +72,39 @@ class ReleaseIntentTest(unittest.TestCase):
         self.assertEqual(self.output.read_text(), "requested=true\n")
 
     def test_unchanged_versions_skip_release(self):
-        self.commit_versions("1.0.0", "1.0.0")
+        (self.repo / ".github").mkdir()
+        (self.repo / ".github/pull_request_template.md").write_text("Checklist")
+        self.commit_files()
         result = self.gate()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.output.read_text(), "requested=false\n")
+
+    def assert_blocked(self, diagnostic):
+        result = self.gate()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(diagnostic, result.stderr)
+        self.assertFalse(self.output.exists())
+
+    def test_ordinary_change_requires_bump(self):
+        (self.repo / "README.md").write_text("New instructions")
+        self.commit_files()
+        self.assert_blocked("Bump both manifest versions")
+
+    def test_decrease(self):
+        self.commit_versions("0.9.9", "0.9.9")
+        self.assert_blocked("must increase")
+
+    def test_invalid_manifests(self):
+        for filename, content, diagnostic in [
+            (self.tessl, "{", "Fix invalid JSON in HEAD:.tessl-plugin/plugin.json"),
+            (self.tessl, '{"version":"1.0.0","version":"1.0.1"}', "one top-level"),
+            (self.tessl, "[]", "JSON object"),
+            (self.acr, "version: latest", "one top-level"),
+            (self.acr, "version: 1.0.1\nversion: 1.0.1", "one top-level"),
+            (self.acr, "name: plugin", "one top-level"),
+        ]:
+            with self.subTest(content=content):
+                self.commit_versions("1.0.0", "1.0.0")
+                filename.write_text(content)
+                self.commit_files()
+                self.assert_blocked(diagnostic)
