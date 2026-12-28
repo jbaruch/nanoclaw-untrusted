@@ -1,46 +1,69 @@
 name: Review & Publish Plugin
 
-# Preserve the workflow display name for release watchers.
-
 on:
   push:
-    branches:
-      - main
-  workflow_dispatch:
+    branches: [main]
 
-# The reusable workflow's own permissions are capped by what the caller
-# grants — declare the publish pipeline's needs explicitly.
-permissions:
-  id-token: write
-  contents: write
-  pull-requests: write
+permissions: {}
 
-# Keep the Tessl version commit and the ACR checkout in the same release run.
 concurrency:
   group: publish-dual-${{ github.repository }}
   queue: max
 
 jobs:
-  publish:
-    uses: jbaruch/coding-policy/.github/workflows/publish-plugin.yml@d7b68b83de166e46198bdea1a522420f83a462f7 # main
-    # Forward only the token the reusable workflow declares (not `inherit`).
-    secrets:
-      TESSL_TOKEN: ${{ secrets.TESSL_TOKEN }}
-    with:
-      sync-acr-manifest: true
-      skill-review-credit-outage: skip
-
-  # Tessl commits both versions back to main. Retry a failed ACR job on its own.
-  acr:
-    needs: publish
-    if: github.ref == 'refs/heads/main'
-    runs-on: ${{ fromJSON(github.event.repository.private && '["self-hosted","Linux","ARM64","mini-ci-release"]' || '["ubuntu-latest"]') }}
+  release-intent:
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      github.event.created == false && github.event.deleted == false
     permissions:
-      contents: write
+      contents: read
+    # Releases from main take the self-hosted pool's release slot only while the
+    # repository is private, when hosted minutes are billed.
+    runs-on: ${{ fromJSON(github.event.repository.private && '["self-hosted","Linux","ARM64","mini-ci-release"]' || '["ubuntu-latest"]') }}
+    outputs:
+      requested: ${{ steps.release.outputs.requested }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
+          fetch-depth: 0
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check for an explicit plugin version bump
+        id: release
+        env:
+          BEFORE: ${{ github.event.before }}
+          SOURCE_COMMIT: ${{ github.sha }}
+        run: python3 .github/scripts/release-intent.py
+
+  publish:
+    needs: release-intent
+    if: needs.release-intent.outputs.requested == 'true'
+    permissions:
+      id-token: write
+      contents: write
+    uses: jbaruch/coding-policy/.github/workflows/publish-plugin.yml@d7b68b83de166e46198bdea1a522420f83a462f7 # main
+    secrets:
+      TESSL_TOKEN: ${{ secrets.TESSL_TOKEN }}
+    with:
+      # Releases from main take the self-hosted pool's release slot only while the
+      # repository is private, when hosted minutes are billed.
+      runner-labels: ${{ (github.event.repository.private && github.ref == 'refs/heads/main') && '["self-hosted","Linux","ARM64","mini-ci-release"]' || '["ubuntu-latest"]' }}
+      skill-review-credit-outage: skip
+      publish-mode: as-is
+
+  acr:
+    needs: release-intent
+    if: needs.release-intent.outputs.requested == 'true'
+    # The legacy Tessl channel must not gate ACR publication.
+    permissions:
+      contents: write
+    # Releases from main take the self-hosted pool's release slot only while the
+    # repository is private, when hosted minutes are billed.
+    runs-on: ${{ fromJSON(github.event.repository.private && '["self-hosted","Linux","ARM64","mini-ci-release"]' || '["ubuntu-latest"]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,3 +86,4 @@ jobs:
         uses: jbaruch/coding-policy/.github/actions/publish-acr@d7b68b83de166e46198bdea1a522420f83a462f7 # main
         with:
           bin-directory: ${{ runner.temp }}
+          source-commit: ${{ github.sha }}

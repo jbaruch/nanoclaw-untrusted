@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.62 — 2026-12-28
+
+- Publish the same committed version to Tessl and ACR independently.
+
 ## 0.1.50 — 2026-08-18
 
 ### Chore — commit `tessl.json` as the dependency manifest it is
