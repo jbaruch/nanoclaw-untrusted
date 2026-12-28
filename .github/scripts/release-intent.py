@@ -1,13 +1,30 @@
-#!/usr/bin/env python3
-"""Emit release intent from the Tessl manifest versions at both ends of a push."""
+"""Emit release intent for a Tessl version bump shared by both registries."""
 
 import json
 import os
 import re
 import subprocess
 
+VERSION_FIELD = re.compile(
+    r"""^(?:version|'version'|"version")[ \t]*:[ \t]*(.*)$""", re.MULTILINE
+)
+COMPONENT = r"(?:0|[1-9][0-9]*)"
+VERSION_SCALAR = re.compile(
+    rf"""(['"]?)({COMPONENT}\.{COMPONENT}\.{COMPONENT})\1(?:[ \t]+#.*)?[ \t]*"""
+)
 
-def version(commit: str) -> tuple[int, ...]:
+
+def acr_version(commit: str) -> str:
+    ref = f"{commit}:agent-plugin.yaml"
+    manifest = subprocess.check_output(["git", "show", ref], text=True)
+    fields = VERSION_FIELD.findall(manifest)
+    match = VERSION_SCALAR.fullmatch(fields[0]) if len(fields) == 1 else None
+    if match is None:
+        raise SystemExit(f"{ref} must declare one top-level numeric version")
+    return match[2]
+
+
+def tessl_version(commit: str) -> str:
     ref = f"{commit}:.tessl-plugin/plugin.json"
     manifest = subprocess.check_output(["git", "show", ref], text=True)
     # JSON objects become tuples of pairs, preserving duplicate keys for validation.
@@ -16,14 +33,21 @@ def version(commit: str) -> tuple[int, ...]:
         raise SystemExit(f"{ref} must contain a JSON object")
     versions = [value for key, value in fields if key == "version"]
     value = versions[0] if len(versions) == 1 else None
-    if not isinstance(value, str) or re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", value) is None:
+    if (
+        not isinstance(value, str)
+        or re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", value) is None
+    ):
         raise SystemExit(f"{ref} must declare one top-level numeric version")
-    return tuple(map(int, value.split(".")))
+    return value
 
 
 def main() -> None:
-    before = version(os.environ["BEFORE"])
-    current = version(os.environ["SOURCE_COMMIT"])
+    source = os.environ["SOURCE_COMMIT"]
+    version = tessl_version(source)
+    if acr_version(source) != version:
+        raise SystemExit("Tessl and ACR manifest versions must match")
+    before = tuple(map(int, tessl_version(os.environ["BEFORE"]).split(".")))
+    current = tuple(map(int, version.split(".")))
     if current < before:
         raise SystemExit("Plugin release version must increase, not decrease")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
