@@ -15,4 +15,5 @@ jobs:
           BEFORE: HEAD^1
           SOURCE_COMMIT: HEAD
         run: python3 .github/scripts/release-intent.py
+      # Run serially because worker startup would take longer than these six sub-second tests.
       - run: python3 -m unittest discover -s tests -p test_release_intent.py

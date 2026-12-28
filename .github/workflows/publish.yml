@@ -30,6 +30,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Test release intent
+        # Run serially because worker startup would take longer than these six sub-second tests.
         run: python3 -m unittest discover -s tests -p test_release_intent.py
       - name: Check for an explicit plugin version bump
         id: release
