@@ -1,9 +1,6 @@
 name: Review & Publish Plugin
 
-# Thin caller for the canonical fleet publish pipeline
-# (jbaruch/coding-policy#206). All steps live in the reusable workflow;
-# this file carries only the triggers and this repo's inputs. The display
-# name is unchanged so tooling that watches this run by name keeps working.
+# Preserve the workflow display name for release watchers.
 
 on:
   push:
@@ -18,11 +15,51 @@ permissions:
   contents: write
   pull-requests: write
 
+# Keep the Tessl version commit and the ACR checkout in the same release run.
+concurrency:
+  group: publish-dual-${{ github.repository }}
+  queue: max
+
 jobs:
   publish:
-    uses: jbaruch/coding-policy/.github/workflows/publish-plugin.yml@464ad35cca946798b5396b1ae7e173e5dc172dea # main
+    uses: jbaruch/coding-policy/.github/workflows/publish-plugin.yml@d7b68b83de166e46198bdea1a522420f83a462f7 # main
     # Forward only the token the reusable workflow declares (not `inherit`).
     secrets:
       TESSL_TOKEN: ${{ secrets.TESSL_TOKEN }}
     with:
+      sync-acr-manifest: true
       skill-review-credit-outage: skip
+
+  # Tessl commits both versions back to main. Retry a failed ACR job on its own.
+  acr:
+    needs: publish
+    if: github.ref == 'refs/heads/main'
+    runs-on: ${{ fromJSON(github.event.repository.private && '["self-hosted","Linux","ARM64","mini-ci-release"]' || '["ubuntu-latest"]') }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: jbaruch/agentic-context-registry
+          # ACR v0.13.1. Review monthly and after ACR release-contract changes;
+          # renew together with the Coding Policy publisher.
+          ref: 6fb89b35f6a7a1e75eea42632e3bee7cc6b88e2c
+          path: .test-dependencies/acr
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: .test-dependencies/acr/go.mod
+          cache-dependency-path: .test-dependencies/acr/go.sum
+      - name: Build pinned ACR publisher
+        working-directory: .test-dependencies/acr
+        run: go build -o "$RUNNER_TEMP/acr" ./cmd/acr
+      - name: Publish immutable ACR release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        uses: jbaruch/coding-policy/.github/actions/publish-acr@d7b68b83de166e46198bdea1a522420f83a462f7 # main
+        with:
+          bin-directory: ${{ runner.temp }}
