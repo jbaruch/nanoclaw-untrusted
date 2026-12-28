@@ -29,7 +29,7 @@ class ReleaseRepo:
         self.tessl.parent.mkdir()
         self.acr = directory / "agent-plugin.yaml"
         self.git("init", "-q")
-        self.commit_versions("1.0.0", "1.0.0")
+        self.commit_versions("1.0.9", "1.0.9")
 
     def git(self, *args):
         subprocess.run(["git", *args], cwd=self.path, env=self.env, check=True)
@@ -80,13 +80,13 @@ def repo(tmp_path):
 
 
 def test_stale_acr_version_blocks_release(repo):
-    repo.commit_versions("1.0.1", "1.0.0")
-    repo.acr.write_text("version: 1.0.1\n")
+    repo.commit_versions("1.0.10", "1.0.9")
+    repo.acr.write_text("version: 1.0.10\n")
     repo.assert_blocked("Tessl and ACR manifest versions must match")
 
 
 def test_matching_bump_requests_release(repo):
-    repo.commit_versions("1.0.1", "1.0.1")
+    repo.commit_versions("1.0.10", "1.0.10")
     result = repo.gate()
     assert result.returncode == 0, result.stderr
     assert repo.output.read_text() == "requested=true\n"
@@ -101,8 +101,16 @@ def test_unchanged_versions_skip_release(repo):
     assert repo.output.read_text() == "requested=false\n"
 
 
-def test_ordinary_change_requires_bump(repo):
-    (repo.path / "README.md").write_text("New instructions")
+@pytest.mark.parametrize(
+    "changed_files",
+    [("README.md",), ("README.md", ".github/pull_request_template.md")],
+    ids=["ordinary-only", "with-template"],
+)
+def test_ordinary_change_requires_bump(repo, changed_files):
+    for filename in changed_files:
+        path = repo.path / filename
+        path.parent.mkdir(exist_ok=True)
+        path.write_text("New instructions")
     repo.commit_files()
     repo.assert_blocked("Bump both manifest versions")
 
@@ -122,12 +130,12 @@ def test_decrease(repo):
         ),
         (
             ".tessl-plugin/plugin.json",
-            '{"version":"1.0.0","version":"1.0.1"}',
+            '{"version":"1.0.9","version":"1.0.10"}',
             "one top-level",
         ),
         (".tessl-plugin/plugin.json", "[]", "JSON object"),
         ("agent-plugin.yaml", "version: latest", "one top-level"),
-        ("agent-plugin.yaml", "version: 1.0.1\nversion: 1.0.1", "one top-level"),
+        ("agent-plugin.yaml", "version: 1.0.10\nversion: 1.0.10", "one top-level"),
         ("agent-plugin.yaml", "name: plugin", "one top-level"),
     ],
     ids=[
