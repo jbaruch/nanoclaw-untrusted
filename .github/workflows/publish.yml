@@ -1,28 +1,93 @@
+# Configure TESSL_TOKEN at https://github.com/jbaruch/nanoclaw-untrusted/settings/secrets/actions
 name: Review & Publish Plugin
-
-# Thin caller for the canonical fleet publish pipeline
-# (jbaruch/coding-policy#206). All steps live in the reusable workflow;
-# this file carries only the triggers and this repo's inputs. The display
-# name is unchanged so tooling that watches this run by name keeps working.
 
 on:
   push:
-    branches:
-      - main
-  workflow_dispatch:
+    branches: [main]
 
-# The reusable workflow's own permissions are capped by what the caller
-# grants — declare the publish pipeline's needs explicitly.
-permissions:
-  id-token: write
-  contents: write
-  pull-requests: write
+permissions: {}
+
+concurrency:
+  group: publish-dual-${{ github.repository }}
+  queue: max
 
 jobs:
+  release-intent:
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      github.event.created == false && github.event.deleted == false
+    permissions:
+      contents: read
+    # Releases from main take the self-hosted pool's release slot only while the
+    # repository is private, when hosted minutes are billed.
+    runs-on: ${{ fromJSON(github.event.repository.private && '["self-hosted","Linux","ARM64","mini-ci-release"]' || '["ubuntu-latest"]') }}
+    outputs:
+      requested: ${{ steps.release.outputs.requested }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Test release intent
+        # Run serially because worker startup would take longer than these six sub-second tests.
+        run: python3 -m unittest discover -s tests -p test_release_intent.py
+      - name: Check for an explicit plugin version bump
+        id: release
+        env:
+          BEFORE: ${{ github.event.before }}
+          SOURCE_COMMIT: ${{ github.sha }}
+        run: python3 .github/scripts/release-intent.py
+
   publish:
-    uses: jbaruch/coding-policy/.github/workflows/publish-plugin.yml@464ad35cca946798b5396b1ae7e173e5dc172dea # main
-    # Forward only the token the reusable workflow declares (not `inherit`).
+    needs: release-intent
+    if: needs.release-intent.outputs.requested == 'true'
+    permissions:
+      id-token: write
+      contents: write
+    uses: jbaruch/coding-policy/.github/workflows/publish-plugin.yml@a3783acd47ab07fd63ca6df3a5e740bd7195a769 # main
     secrets:
       TESSL_TOKEN: ${{ secrets.TESSL_TOKEN }}
     with:
+      # Releases from main take the self-hosted pool's release slot only while the
+      # repository is private, when hosted minutes are billed.
+      runner-labels: ${{ (github.event.repository.private && github.ref == 'refs/heads/main') && '["self-hosted","Linux","ARM64","mini-ci-release"]' || '["ubuntu-latest"]' }}
       skill-review-credit-outage: skip
+      publish-mode: as-is
+
+  acr:
+    needs: release-intent
+    if: needs.release-intent.outputs.requested == 'true'
+    # The legacy Tessl channel must not gate ACR publication.
+    permissions:
+      contents: write
+    # Releases from main take the self-hosted pool's release slot only while the
+    # repository is private, when hosted minutes are billed.
+    runs-on: ${{ fromJSON(github.event.repository.private && '["self-hosted","Linux","ARM64","mini-ci-release"]' || '["ubuntu-latest"]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: jbaruch/agentic-context-registry
+          # ACR v0.22.0. Review monthly and after ACR release-contract changes;
+          # renew together with the Coding Policy publisher.
+          ref: af24b8f911362621aa00851937dfc63ae9bfe370
+          path: .test-dependencies/acr
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: .test-dependencies/acr/go.mod
+          cache-dependency-path: .test-dependencies/acr/go.sum
+      - name: Build pinned ACR publisher
+        working-directory: .test-dependencies/acr
+        run: go build -o "$RUNNER_TEMP/acr" ./cmd/acr
+      - name: Publish immutable ACR release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        uses: jbaruch/coding-policy/.github/actions/publish-acr@a3783acd47ab07fd63ca6df3a5e740bd7195a769 # main
+        with:
+          bin-directory: ${{ runner.temp }}
+          source-commit: ${{ github.sha }}

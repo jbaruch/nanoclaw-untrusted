@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.62 — 2026-12-28
+
+- ci(publish): publish Untrusted to ACR after the Tessl version commit (#56)
+
 ## 0.1.50 — 2026-08-18
 
 ### Chore — commit `tessl.json` as the dependency manifest it is

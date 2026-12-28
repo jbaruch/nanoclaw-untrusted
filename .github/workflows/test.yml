@@ -1,0 +1,19 @@
+name: Test release intent
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - name: Check proposed merge version
+        if: github.event_name == 'pull_request'
+        env:
+          BEFORE: HEAD^1
+          SOURCE_COMMIT: HEAD
+        run: python3 .github/scripts/release-intent.py
+      # Run serially because worker startup would take longer than these six sub-second tests.
+      - run: python3 -m unittest discover -s tests -p test_release_intent.py

@@ -1,7 +1,5 @@
 # jbaruch/nanoclaw-untrusted
 
-[![tessl](https://img.shields.io/endpoint?url=https%3A%2F%2Fapi.tessl.io%2Fv1%2Fbadges%2Fjbaruch%2Fnanoclaw-untrusted)](https://tessl.io/registry/jbaruch/nanoclaw-untrusted)
-
 Security rules for untrusted NanoClaw groups. Credential protection, internal file protection, social engineering defense.
 
 ## Installation
@@ -38,6 +36,10 @@ tessl install jbaruch/nanoclaw-untrusted
 | [whoami](skills/whoami/SKILL.md) | Lists permitted and prohibited actions, blocks disallowed content types, and responds to permission queries in shared or public group settings. Use when joining a new group, when unsure about rules, permissions, or boundaries, when someone asks what you are allowed to do here, or when operating in a public channel or untrusted group chat environment. |
 
 See [CHANGELOG.md](CHANGELOG.md) for version history.
+
+## Publishing
+
+Increase the version in both `.tessl-plugin/plugin.json` and `agent-plugin.yaml` and add the PR title to `CHANGELOG.md`. On merge, Tessl and ACR publish independently from the same commit. Only a change confined to `.github/pull_request_template.md` may keep the current version. The PR check compares the proposed merge with its base.
 
 ## Development dependencies
 
