@@ -8,9 +8,22 @@ import pytest
 SCRIPT = Path(__file__).resolve().parents[1] / ".github/scripts/release-intent.py"
 
 
+def git_env(home: Path) -> dict[str, str]:
+    return {
+        **{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
+        "HOME": str(home),
+        "XDG_CONFIG_HOME": str(home),
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_AUTHOR_DATE": "2025-01-01T00:00:00Z",
+        "GIT_COMMITTER_DATE": "2025-01-01T00:00:00Z",
+    }
+
+
 class ReleaseRepo:
     def __init__(self, directory):
         self.path = directory
+        self.env = git_env(directory)
         self.output = directory / "output"
         self.tessl = directory / ".tessl-plugin/plugin.json"
         self.tessl.parent.mkdir()
@@ -19,7 +32,7 @@ class ReleaseRepo:
         self.commit_versions("1.0.0", "1.0.0")
 
     def git(self, *args):
-        subprocess.run(["git", *args], cwd=self.path, check=True)
+        subprocess.run(["git", *args], cwd=self.path, env=self.env, check=True)
 
     def commit_versions(self, tessl, acr):
         self.tessl.write_text(f'{{"version": "{tessl}"}}\n')
@@ -45,7 +58,7 @@ class ReleaseRepo:
             check=False,
             cwd=self.path,
             env=dict(
-                os.environ,
+                self.env,
                 BEFORE="HEAD^",
                 SOURCE_COMMIT="HEAD",
                 GITHUB_OUTPUT=str(self.output),
@@ -62,14 +75,7 @@ class ReleaseRepo:
 
 
 @pytest.fixture
-def repo(tmp_path, monkeypatch):
-    for name in list(os.environ):
-        if name.startswith("GIT_"):
-            monkeypatch.delenv(name)
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
-    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
-    monkeypatch.setenv("GIT_AUTHOR_DATE", "2025-01-01T00:00:00Z")
-    monkeypatch.setenv("GIT_COMMITTER_DATE", "2025-01-01T00:00:00Z")
+def repo(tmp_path):
     return ReleaseRepo(tmp_path)
 
 
