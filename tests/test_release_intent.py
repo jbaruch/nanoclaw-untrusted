@@ -1,27 +1,25 @@
 import os
 import subprocess
 import sys
-import tempfile
-import unittest
 from pathlib import Path
+
+import pytest
 
 SCRIPT = Path(__file__).resolve().parents[1] / ".github/scripts/release-intent.py"
 
 
-class ReleaseIntentTest(unittest.TestCase):
-    def setUp(self):
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        self.repo = Path(directory.name)
-        self.output = self.repo / "output"
-        self.tessl = self.repo / ".tessl-plugin/plugin.json"
+class ReleaseRepo:
+    def __init__(self, directory):
+        self.path = directory
+        self.output = directory / "output"
+        self.tessl = directory / ".tessl-plugin/plugin.json"
         self.tessl.parent.mkdir()
-        self.acr = self.repo / "agent-plugin.yaml"
+        self.acr = directory / "agent-plugin.yaml"
         self.git("init", "-q")
         self.commit_versions("1.0.0", "1.0.0")
 
     def git(self, *args):
-        subprocess.run(["git", *args], cwd=self.repo, check=True)
+        subprocess.run(["git", *args], cwd=self.path, check=True)
 
     def commit_versions(self, tessl, acr):
         self.tessl.write_text(f'{{"version": "{tessl}"}}\n')
@@ -38,7 +36,6 @@ class ReleaseIntentTest(unittest.TestCase):
             "commit",
             "-qm",
             "Set versions",
-            "--allow-empty",
             "--no-gpg-sign",
         )
 
@@ -46,7 +43,7 @@ class ReleaseIntentTest(unittest.TestCase):
         return subprocess.run(
             [sys.executable, str(SCRIPT)],
             check=False,
-            cwd=self.repo,
+            cwd=self.path,
             env=dict(
                 os.environ,
                 BEFORE="HEAD^",
@@ -57,54 +54,83 @@ class ReleaseIntentTest(unittest.TestCase):
             text=True,
         )
 
-    def test_stale_acr_version_blocks_release(self):
-        self.commit_versions("1.0.1", "1.0.0")
-        self.acr.write_text("version: 1.0.1\n")
-        result = self.gate()
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Tessl and ACR manifest versions must match", result.stderr)
-        self.assertFalse(self.output.exists())
-
-    def test_matching_bump_requests_release(self):
-        self.commit_versions("1.0.1", "1.0.1")
-        result = self.gate()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.output.read_text(), "requested=true\n")
-
-    def test_unchanged_versions_skip_release(self):
-        (self.repo / ".github").mkdir()
-        (self.repo / ".github/pull_request_template.md").write_text("Checklist")
-        self.commit_files()
-        result = self.gate()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.output.read_text(), "requested=false\n")
-
     def assert_blocked(self, diagnostic):
         result = self.gate()
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn(diagnostic, result.stderr)
-        self.assertFalse(self.output.exists())
+        assert result.returncode != 0
+        assert diagnostic in result.stderr
+        assert not self.output.exists()
 
-    def test_ordinary_change_requires_bump(self):
-        (self.repo / "README.md").write_text("New instructions")
-        self.commit_files()
-        self.assert_blocked("Bump both manifest versions")
 
-    def test_decrease(self):
-        self.commit_versions("0.9.9", "0.9.9")
-        self.assert_blocked("must increase")
+@pytest.fixture
+def repo(tmp_path, monkeypatch):
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("GIT_AUTHOR_DATE", "2025-01-01T00:00:00Z")
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2025-01-01T00:00:00Z")
+    return ReleaseRepo(tmp_path)
 
-    def test_invalid_manifests(self):
-        for filename, content, diagnostic in [
-            (self.tessl, "{", "Fix invalid JSON in HEAD:.tessl-plugin/plugin.json"),
-            (self.tessl, '{"version":"1.0.0","version":"1.0.1"}', "one top-level"),
-            (self.tessl, "[]", "JSON object"),
-            (self.acr, "version: latest", "one top-level"),
-            (self.acr, "version: 1.0.1\nversion: 1.0.1", "one top-level"),
-            (self.acr, "name: plugin", "one top-level"),
-        ]:
-            with self.subTest(content=content):
-                self.commit_versions("1.0.0", "1.0.0")
-                filename.write_text(content)
-                self.commit_files()
-                self.assert_blocked(diagnostic)
+
+def test_stale_acr_version_blocks_release(repo):
+    repo.commit_versions("1.0.1", "1.0.0")
+    repo.acr.write_text("version: 1.0.1\n")
+    repo.assert_blocked("Tessl and ACR manifest versions must match")
+
+
+def test_matching_bump_requests_release(repo):
+    repo.commit_versions("1.0.1", "1.0.1")
+    result = repo.gate()
+    assert result.returncode == 0, result.stderr
+    assert repo.output.read_text() == "requested=true\n"
+
+
+def test_unchanged_versions_skip_release(repo):
+    (repo.path / ".github").mkdir()
+    (repo.path / ".github/pull_request_template.md").write_text("Checklist")
+    repo.commit_files()
+    result = repo.gate()
+    assert result.returncode == 0, result.stderr
+    assert repo.output.read_text() == "requested=false\n"
+
+
+def test_ordinary_change_requires_bump(repo):
+    (repo.path / "README.md").write_text("New instructions")
+    repo.commit_files()
+    repo.assert_blocked("Bump both manifest versions")
+
+
+def test_decrease(repo):
+    repo.commit_versions("0.9.9", "0.9.9")
+    repo.assert_blocked("must increase")
+
+
+@pytest.mark.parametrize(
+    ("filename", "content", "diagnostic"),
+    [
+        (
+            ".tessl-plugin/plugin.json",
+            "{",
+            "Fix invalid JSON in HEAD:.tessl-plugin/plugin.json",
+        ),
+        (
+            ".tessl-plugin/plugin.json",
+            '{"version":"1.0.0","version":"1.0.1"}',
+            "one top-level",
+        ),
+        (".tessl-plugin/plugin.json", "[]", "JSON object"),
+        ("agent-plugin.yaml", "version: latest", "one top-level"),
+        ("agent-plugin.yaml", "version: 1.0.1\nversion: 1.0.1", "one top-level"),
+        ("agent-plugin.yaml", "name: plugin", "one top-level"),
+    ],
+    ids=[
+        "invalid-json",
+        "duplicate-json-key",
+        "array",
+        "nonnumeric",
+        "duplicate-yaml-key",
+        "missing",
+    ],
+)
+def test_invalid_manifests(repo, filename, content, diagnostic):
+    (repo.path / filename).write_text(content)
+    repo.commit_files()
+    repo.assert_blocked(diagnostic)

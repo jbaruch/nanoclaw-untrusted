@@ -43,6 +43,8 @@ Increase the version in both `.tessl-plugin/plugin.json` and `agent-plugin.yaml`
 
 ## Development dependencies
 
+In a virtual environment, run `python -m pip install -r requirements-dev.txt` and then `python -m pytest`. Local runs default to two workers. Renovate updates both pins from `requirements-dev.txt` on the existing Monday schedule.
+
 Renovate is this repo's only dependency scanner. [renovate.json](renovate.json) enables automatic PR creation before 6am on Monday (UTC), with at most five open PRs and `chore(deps)` commits. Minor, patch and digest updates share one PR; major updates open PRs automatically. The native [GitHub Actions manager](https://docs.renovatebot.com/modules/manager/github-actions/) updates workflow pins; keep the branch or version comment beside each SHA so Renovate can track it.
 
 `tessl.json` declares this repo's dev-time plugin dependencies.
