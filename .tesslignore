@@ -1,5 +1,8 @@
 .github/
 /tests/
+/requirements-dev.txt
+/pyproject.toml
+/.pytest_cache/
 .gitattributes
 .env.example
 

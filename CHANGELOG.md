@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.63 — 2026-12-28
+
+- test(ci): isolate release intent cases and run them in parallel
+
 ## 0.1.62 — 2026-12-28
 
 - ci(publish): publish Untrusted to ACR after the Tessl version commit (#56)

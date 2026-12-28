@@ -29,9 +29,15 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.sha }}
           persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15'
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - run: python -m pip install -r requirements-dev.txt
       - name: Test release intent
-        # Run serially because worker startup would take longer than these six sub-second tests.
-        run: python3 -m unittest discover -s tests -p test_release_intent.py
+        # mini-ci-release grants one CPU per job. The public runner grants four.
+        run: python -m pytest -n ${{ github.event.repository.private && 1 || 4 }}
       - name: Check for an explicit plugin version bump
         id: release
         env:
