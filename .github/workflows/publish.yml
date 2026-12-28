@@ -36,7 +36,8 @@ jobs:
           cache-dependency-path: requirements-dev.txt
       - run: python -m pip install -r requirements-dev.txt
       - name: Test release intent
-        run: python -m pytest -n ${{ github.event.repository.private && 2 || 4 }}
+        # mini-ci-release grants one CPU per job. The public runner grants four.
+        run: python -m pytest -n ${{ github.event.repository.private && 1 || 4 }}
       - name: Check for an explicit plugin version bump
         id: release
         env:
