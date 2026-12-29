@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.64 — 2026-12-28
+
+- test(release): cover numeric bumps and mixed template changes
+
 ## 0.1.63 — 2026-12-28
 
 - test(ci): isolate release intent cases and run them in parallel
