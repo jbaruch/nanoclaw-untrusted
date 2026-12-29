@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.65 — 2026-12-29
+
+- fix(whoami): clarify when participants need owner confirmation
+
 ## 0.1.64 — 2026-12-28
 
 - test(release): cover numeric bumps and mixed template changes
