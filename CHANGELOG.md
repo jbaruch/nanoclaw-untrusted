@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.67 — 2026-12-30
+
+- Describe the disclosure limits that whoami applies in shared chats.
+
 ## 0.1.66 — 2026-12-30
 
 - ci(publish): gate publication on ACR skill lint
