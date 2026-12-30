@@ -35,9 +35,6 @@ jobs:
           cache: pip
           cache-dependency-path: requirements-dev.txt
       - run: python -m pip install -r requirements-dev.txt
-      - name: Test release intent
-        # mini-ci-release grants one CPU per job. The public runner grants four.
-        run: python -m pytest -n ${{ github.event.repository.private && 1 || 4 }}
       - name: Check for an explicit plugin version bump
         id: release
         env:
@@ -53,13 +50,17 @@ jobs:
           case "$RUNNER_ARCH" in
             ARM64) arch=arm64; checksum=d111010665ace8133d74719b02e87a22e1375a9b96470b396422137ccb0ed518 ;;
             X64) arch=amd64; checksum=486cc94c17e3f3a9febe99a76f6f8a05c28295c0ed40de4ebc1ac7cc3f07a073 ;;
-            *) echo "Unsupported runner architecture: $RUNNER_ARCH" >&2; exit 1 ;;
+            *) echo "Use an X64 or ARM64 Linux runner (detected $RUNNER_ARCH)" >&2; exit 1 ;;
           esac
           archive="$RUNNER_TEMP/acr-linux-$arch.tar.gz"
           curl -fsSL --retry 3 -o "$archive" "https://github.com/jbaruch/agentic-context-registry/releases/download/v0.25.0/acr-linux-$arch.tar.gz"
           echo "$checksum  $archive" | sha256sum -c -
           tar -xzf "$archive" -C "$RUNNER_TEMP" acr
           "$RUNNER_TEMP/acr" lint --root .
+
+      - name: Test release intent
+        # mini-ci-release grants one CPU per job. The public runner grants four.
+        run: python -m pytest -n ${{ github.event.repository.private && 1 || 4 }}
 
   publish:
     needs: release-intent
