@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.68 — 2027-01-01
+
+- docs(whoami): decline a non-owner's other instructions unless the owner has confirmed them in the chat.
+
 ## 0.1.67 — 2026-12-30
 
 - Describe the disclosure limits that whoami applies in shared chats.
